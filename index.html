@@ -20,8 +20,23 @@
     background:radial-gradient(ellipse at 30% 20%,#2c1056,#140730 55%,#07030f);
     color:var(--ink);
     overflow:hidden;
-    transition:background 3s ease;
+    position:relative;
   }
+
+  /* Yanma ve final yağmuru için arka plan geçiş katmanları */
+  body::after{
+    content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+    background:radial-gradient(ellipse at 25% 45%,#2e0c05,#0e0404 60%,#030101);
+    opacity:0; transition:opacity 3s ease;
+  }
+  body.burning::after{opacity:1}
+
+  .rain-sky{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background:radial-gradient(ellipse at 50% 25%, #231438 0%, #11091f 55%, #06030d 100%);
+    opacity:0; transition:opacity 4s ease;
+  }
+  body.raining .rain-sky{opacity:1}
 
   /* ---------- ÇİÇEK ---------- */
   .flower{
@@ -89,7 +104,8 @@
     transition:opacity 3s ease;
   }
   @keyframes drift{to{transform:translate(4%,3%) rotate(6deg) scale(1.1)}}
-  .star{position:fixed;z-index:0;border-radius:50%;background:#fff;pointer-events:none;animation:tw 3s ease-in-out infinite}
+  .star{position:fixed;z-index:0;border-radius:50%;background:#fff;pointer-events:none;animation:tw 3s ease-in-out infinite;transition:opacity 3s ease}
+  body.raining .star{opacity:.25 !important}
   @keyframes tw{0%,100%{opacity:.15}50%{opacity:1}}
   @keyframes shimmer{to{background-position:-300% 0}}
 
@@ -108,9 +124,6 @@
   #fx{position:fixed;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
 
   /* ---------- YANMA & KÜLE DÖNME EFEKTİ ---------- */
-  body.burning{
-    background:radial-gradient(ellipse at 25% 45%,#2e0c05,#0e0404 60%,#030101);
-  }
   body.burning::before{opacity:0}
   body.burning .flower::before{opacity:0 !important; animation:none}
   body.burning .float{opacity:0 !important}
@@ -143,7 +156,6 @@
       opacity:0;
     }
   }
-  /* Telefonda küçülmüş haldeyken yanma */
   @media (max-width:760px){
     body.burning .flower{
       animation:burnFlowerMobile 4.5s cubic-bezier(.4,0,.2,1) forwards;
@@ -272,6 +284,8 @@
 </head>
 <body>
 
+<div class="rain-sky"></div>
+
 <div class="flower" id="flower" title="Atlamak için dokun">
   <svg viewBox="0 0 300 500" aria-label="Açan gül">
     <defs>
@@ -327,11 +341,12 @@
     "Foto-17.jpeg", "Foto-18.jpeg", "Foto-19.jpeg",
     "video-1.mp4"   // video istemezsen bu satırı sil (üstteki virgülü de)
   ];
-  const BURST_AT = 7000;     // kıvılcım/yaprak patlaması zamanı (ms)
-  const MOVE_AFTER = 9500;   // çiçek açtıktan sonra sola kayma zamanı (ms)
-  const SHOW_AFTER = 1500;   // kaymadan sonra fotoğrafların gelme zamanı (ms)
-  const BURN_AFTER = 14000;  // fotoğraflar göründükten kaç ms sonra çiçek yanmaya başlasın
-  const VANISH_STEP = 350;   // fotoğrafların tek tek kaybolma aralığı (ms)
+  const BURST_AT = 7000;      // kıvılcım/yaprak patlaması zamanı (ms)
+  const MOVE_AFTER = 9500;    // çiçek açtıktan sonra sola kayma zamanı (ms)
+  const SHOW_AFTER = 1500;    // kaymadan sonra fotoğrafların gelme zamanı (ms)
+  const BURN_AFTER = 14000;   // fotoğraflar göründükten kaç ms sonra çiçek yanmaya başlasın
+  const VANISH_STEP = 350;    // fotoğrafların tek tek kaybolma aralığı (ms)
+  const RAIN_DURATION = 16000; // yağmurun başlayıp ağır ağır dinme süresi (ms)
   /* ==================================== */
 
   // Gül buketi: ortada büyük gül + 2 küçük gül
@@ -339,7 +354,7 @@
   const PETAL = "M0 0 C-46 -20 -54 -80 -20 -94 C-8 -99 8 -99 20 -94 C54 -80 46 -20 0 0Z";
   const VEIN  = "M0 -8 C-12 -38 -14 -62 -7 -84 M0 -8 C12 -38 14 -62 7 -84";
   const RIM   = "M-24 -88 C-10 -96 10 -96 24 -88";
-  const layers = [ /* adet, boyut, açı, renk, başlangıç(sn) */
+  const layers = [
     [6,1,0,"g1",4.1], [5,.78,36,"g2",3.4], [5,.56,18,"g3",2.7], [4,.34,45,"g4",2]
   ];
   function rose(cx,cy,k,t0,rot){
@@ -358,7 +373,7 @@
   }
   petals.innerHTML = rose(66,252,.42,.6,15) + rose(236,228,.38,1,-10) + rose(150,160,1,0,0);
 
-  // Çanak yapraklar (yeşil, ana gülün altında)
+  // Çanak yapraklar
   document.getElementById("sepals").innerHTML = [120,150,180,210,240].map(a=>
     `<g transform="translate(150 160) rotate(${a})"><path class="sepal" d="M0 0C-16 -40 -10 -90 0 -112C10 -90 16 -40 0 0Z" fill="#34a56f"/></g>`).join("");
 
@@ -387,9 +402,10 @@
     document.body.appendChild(st);
   }
 
-  // Havai fişek: patlama + yağan gül yaprakları + ateş/kül parçacıkları
+  // Canvas: havai fişek + ateş/kül + yağmur
   const cv = document.getElementById("fx"), g2 = cv.getContext("2d");
-  let W, H, parts = [], dripTimer = null, isBurning = false;
+  let W, H, parts = [], raindrops = [], dripTimer = null, ashTimer = null;
+  let isBurning = false, rainIntensity = 0;
   const DPR = Math.min(window.devicePixelRatio||1, 2);
   function fit(){ W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; g2.setTransform(DPR,0,0,DPR,0,0); }
   fit(); addEventListener("resize",fit);
@@ -409,22 +425,21 @@
       s:8+Math.random()*8,c:COL[Math.floor(Math.random()*3)],t:0,life:1,fade:.0015,drag:1,sway:Math.random()*6});
   }
 
-  // Alev ve yukarı süzülen kül taneleri oluşturucu
   function spawnFireAndAsh(x, y, spreadX, spreadY, count){
     for(let i=0; i<count; i++){
-      const isAsh = Math.random() > 0.55; // %45 gri/siyah kül, %55 turuncu/kırmızı alev
+      const isAsh = Math.random() > 0.55;
       const px = x + (Math.random() - 0.5) * spreadX;
       const py = y + (Math.random() - 0.5) * spreadY;
       parts.push({
         x: px, y: py,
         vx: (Math.random() - 0.5) * (isAsh ? 1.8 : 1.2),
-        vy: isAsh ? -(0.8 + Math.random() * 2.2) : -(1.8 + Math.random() * 3.5), // yukarı yükselir
-        g: isAsh ? -0.005 : -0.02, // yerçekimi tersine yukarı çeker
+        vy: isAsh ? -(0.8 + Math.random() * 2.2) : -(1.8 + Math.random() * 3.5),
+        g: isAsh ? -0.005 : -0.02,
         r: Math.random() * 6,
         vr: (Math.random() - 0.5) * 0.25,
         s: isAsh ? (2.5 + Math.random() * 4.5) : (4 + Math.random() * 8),
         c: isAsh ? FIRE_COL[4 + Math.floor(Math.random()*2)] : FIRE_COL[Math.floor(Math.random()*4)],
-        t: isAsh ? 0 : 2, // 2 = ateş kıvılcımı
+        t: isAsh ? 0 : 2,
         life: 1,
         fade: isAsh ? (0.004 + Math.random() * 0.005) : (0.015 + Math.random() * 0.02),
         drag: 0.99,
@@ -435,6 +450,8 @@
 
   function loop(){
     g2.clearRect(0,0,W,H);
+
+    // Parçacıklar (yaprak, kıvılcım, ateş, kül)
     parts = parts.filter(p=>p.life>0 && p.y<H+30 && p.y>-40);
     for(const p of parts){
       p.vx*=p.drag; p.vy=p.vy*p.drag+p.g; p.x+=p.vx+(p.sway?Math.sin(p.y/35+p.sway)*.7:0); p.y+=p.vy; p.r+=p.vr; p.life-=p.fade;
@@ -449,8 +466,63 @@
       else g2.ellipse(0,0,p.s*.55,p.s,0,0,Math.PI*2);
       g2.fill(); g2.restore();
     }
+
+    // Yağmur damlaları ve yere değince sıçrayan su halkaları
+    if(rainIntensity > 0){
+      const spawnCount = Math.floor(rainIntensity * 7);
+      for(let i=0; i<spawnCount; i++){
+        if(Math.random() < rainIntensity){
+          raindrops.push({
+            x: Math.random() * (W + 120) - 60,
+            y: -25,
+            vx: -1.1 - Math.random() * 0.7, // hafif rüzgar eğimi
+            vy: 9 + Math.random() * 6,
+            len: 14 + Math.random() * 14,
+            alpha: (0.18 + Math.random() * 0.32) * rainIntensity,
+            splash: false
+          });
+        }
+      }
+    }
+
+    raindrops = raindrops.filter(d => !d.done);
+    for(const d of raindrops){
+      if(!d.splash){
+        d.x += d.vx;
+        d.y += d.vy;
+        g2.save();
+        g2.strokeStyle = `rgba(210, 195, 255, ${d.alpha})`;
+        g2.lineWidth = 1.2;
+        g2.lineCap = "round";
+        g2.beginPath();
+        g2.moveTo(d.x, d.y);
+        g2.lineTo(d.x + d.vx * 1.4, d.y + d.len);
+        g2.stroke();
+        g2.restore();
+
+        // Ekranın alt kısmına ulaştığında küçük su sıçramasına dönüşsün
+        if(d.y > H - 15 - Math.random()*35){
+          d.splash = true;
+          d.r = 1;
+          d.maxR = 6 + Math.random() * 6;
+        }
+      } else {
+        d.r += 0.45;
+        d.alpha *= 0.88;
+        if(d.r >= d.maxR || d.alpha < 0.02) d.done = true;
+        g2.save();
+        g2.strokeStyle = `rgba(210, 195, 255, ${d.alpha})`;
+        g2.lineWidth = 0.9;
+        g2.beginPath();
+        g2.ellipse(d.x, d.y, d.r * 2.2, d.r * 0.6, 0, 0, Math.PI * 2);
+        g2.stroke();
+        g2.restore();
+      }
+    }
+
     requestAnimationFrame(loop);
   }
+
   if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
     loop();
     setTimeout(()=>{
@@ -483,7 +555,30 @@
   const singles = [...grid.querySelectorAll(".photo:not(.video)")];
   if(singles.length % 2) singles[singles.length-1].classList.add("wide");
 
-  // Çiçek kayar → fotoğraflar gelir → ardından yanma ve küle dönme başlar
+  // Yağmuru başlatıp ağır ağır dindiren fonksiyon
+  function startGentleRain(){
+    document.body.classList.add("raining");
+    if(ashTimer) clearInterval(ashTimer); // Yağmur yağınca havadaki küller yere iner
+
+    const startTime = performance.now();
+    const fadeInTime = 3500; // İlk 3.5 saniyede yağmur yavaşça hızlanır
+
+    const rainController = setInterval(()=>{
+      const elapsed = performance.now() - startTime;
+      if(elapsed < fadeInTime){
+        rainIntensity = elapsed / fadeInTime;
+      } else if(elapsed < RAIN_DURATION){
+        // Kalan sürede yağmur ağır ağır azalarak biter
+        const progress = (elapsed - fadeInTime) / (RAIN_DURATION - fadeInTime);
+        rainIntensity = Math.max(0, 1 - progress);
+      } else {
+        rainIntensity = 0;
+        clearInterval(rainController);
+      }
+    }, 60);
+  }
+
+  // Çiçek kayar → fotoğraflar gelir → yanma ve küle dönme → final yağmuru
   let started = false, burnStarted = false, burnTimer = null;
 
   function startBurnSequence(){
@@ -491,11 +586,11 @@
     burnStarted = true;
     isBurning = true;
     if(dripTimer) clearInterval(dripTimer);
-    closeLb(); // Açık büyütme penceresi varsa kapat
+    closeLb();
 
     document.body.classList.add("burning");
 
-    // 1. Çiçeğin üzerinde alev ve kül fırtınası başlat
+    // 1. Çiçeğin yanması
     const fl = document.getElementById("flower");
     const fireInterval = setInterval(()=>{
       const rect = fl.getBoundingClientRect();
@@ -504,10 +599,9 @@
       }
     }, 80);
 
-    // 4.5 saniye sonra çiçek tamamen küle döndüğünde yoğun ateşi durdur, sadece hafif süzülen küller kalsın
     setTimeout(()=>{
       clearInterval(fireInterval);
-      setInterval(()=>{
+      ashTimer = setInterval(()=>{
         if(Math.random() > 0.4){
           parts.push({
             x: Math.random()*W, y: H + 10,
@@ -519,18 +613,21 @@
       }, 250);
     }, 4500);
 
-    // 2. Fotoğrafları tek tek yakıp küle dönüştürerek yok et
+    // 2. Fotoğrafların tek tek yanıp kaybolması
     const cards = [...document.querySelectorAll(".photo")];
     cards.forEach((card, idx)=>{
       setTimeout(()=>{
         const rect = card.getBoundingClientRect();
-        // Ekranda görünür durumdaysa üzerinden kıvılcım ve kül çıkart
         if(rect.top < H && rect.bottom > 0){
           spawnFireAndAsh(rect.left + rect.width/2, rect.top + rect.height/2, rect.width*0.8, rect.height*0.8, 22);
         }
         card.classList.add("ash-out");
-      }, 1500 + idx * VANISH_STEP); // Çiçek yanmaya başladıktan 1.5 sn sonra sırayla başlar
+      }, 1500 + idx * VANISH_STEP);
     });
+
+    // 3. Tüm fotoğraflar ve çiçek küle döndükten hemen sonra yağmuru başlat
+    const allBurnedDelay = Math.max(4800, 1500 + cards.length * VANISH_STEP + 600);
+    setTimeout(startGentleRain, allBurnedDelay);
   }
 
   function go(){
@@ -538,7 +635,6 @@
     document.body.classList.add("moved");
     setTimeout(()=>{
       document.body.classList.add("show");
-      // Fotoğraflar açıldıktan sonra yanma sayacını başlat
       burnTimer = setTimeout(startBurnSequence, BURN_AFTER);
     }, SHOW_AFTER);
   }
@@ -549,7 +645,6 @@
       clearTimeout(timer);
       go();
     } else if(!burnStarted){
-      // Fotoğraflar açıkken çiçeğe tekrar tıklanırsa yanmayı hemen başlatır
       clearTimeout(burnTimer);
       startBurnSequence();
     }
